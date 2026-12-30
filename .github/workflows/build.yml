@@ -7,11 +7,44 @@ on:
     branches: [main]
   workflow_dispatch:
 
+env:
+  OBS_VERSION: 32.0.2
+  OBS_COMMIT: 1ffac713f68b7772067ad216d0d799f6066f59ac
+
 jobs:
   build-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: sepdotgg/obs-studio
+          ref: ${{ env.OBS_COMMIT }}
+          path: obs-studio
+          submodules: recursive
+
+      # Build stock OBS, then our fork on top of it, to see which files our changes affect.
+      # OBS reads its version from the git tag, so the tag is moved to keep it the same in both.
+      - name: Build OBS
+        shell: bash
+        working-directory: obs-studio
+        run: |
+          cp ../windows/CMakeUserPresets.json .
+
+          git fetch --depth 1 https://github.com/obsproject/obs-studio.git tag "$OBS_VERSION"
+          git checkout "$OBS_VERSION"
+          cmake --preset noobs
+          cmake --build --preset noobs --parallel
+          cp -r build_x64/rundir/Release ../obs-stock
+
+          git checkout "$OBS_COMMIT"
+          git tag -f "$OBS_VERSION"
+          cmake --preset noobs
+          cmake --build --preset noobs --parallel
+      - name: List files that differ from stock OBS
+        shell: bash
+        run: diff -rq -x '*.pdb' obs-stock obs-studio/build_x64/rundir/Release | tee -a "$GITHUB_STEP_SUMMARY" || [ $? -eq 1 ]
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
