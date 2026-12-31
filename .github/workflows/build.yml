@@ -9,6 +9,7 @@ on:
 
 env:
   OBS_VERSION: 32.0.2
+  OBS_ZIP_SHA256: 60b4510590140bd83625cc694d4ccd56b34fb499fc41d18c9558636a53ceabfa
   OBS_COMMIT: 1ffac713f68b7772067ad216d0d799f6066f59ac
 
 jobs:
@@ -43,7 +44,25 @@ jobs:
           cmake --build --preset noobs --parallel
       - name: List files that differ from stock OBS
         shell: bash
-        run: diff -rq -x '*.pdb' obs-stock obs-studio/build_x64/rundir/Release | tee -a "$GITHUB_STEP_SUMMARY" || [ $? -eq 1 ]
+        run: diff -rq -x '*.pdb' obs-stock obs-studio/build_x64/rundir/Release | tee -a "$GITHUB_STEP_SUMMARY" obs-changes.txt || [ $? -eq 1 ]
+
+      # Use the official signed files, except for the ones our changes affect.
+      - name: Replace the committed Windows binaries
+        shell: bash
+        run: |
+          curl -fL -o obs.zip "https://github.com/obsproject/obs-studio/releases/download/$OBS_VERSION/OBS-Studio-$OBS_VERSION-Windows-x64.zip"
+          echo "$OBS_ZIP_SHA256  obs.zip" | sha256sum -c
+          7z x obs.zip -oobs-official
+
+          awk '/^Files / {print $4}' obs-changes.txt | while read -r file; do
+            cp -v "$file" "obs-official/${file#*/rundir/Release/}"
+          done
+          cp obs-studio/.deps/obs-deps-*-x64/bin/{ffmpeg,ffprobe}.exe obs-official/bin/64bit/
+
+          cp -r obs-official/bin/64bit/* bin/native/win64/
+          cp -r obs-official/data/obs-plugins/win-capture/* bin/data/obs-plugins/win-capture/
+          cp obs-official/obs-plugins/64bit/{image-source,obs-ffmpeg,obs-filters,obs-nvenc,obs-qsv11,obs-x264,win-capture,win-wasapi}.dll bin/obs-plugins/win64/
+          cp obs-studio/build_x64/libobs/Release/obs.lib bin/native/win64/
 
       - uses: actions/setup-node@v4
         with:
@@ -53,7 +72,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dist-windows
-          path: dist/
+          path: |
+            dist/
+            bin/native/win64/obs.lib
 
   build-linux:
     runs-on: ubuntu-24.04
@@ -95,11 +116,12 @@ jobs:
           name: dist-linux
           path: dist-linux
 
-      # Merge: start with windows dist, add linux dist
+      # The linux dist also has the committed windows binaries, so the windows dist goes last
       - run: |
           mkdir -p dist
-          cp -r dist-windows/* dist/
           cp -r dist-linux/* dist/
+          cp -r dist-windows/dist/* dist/
+          cp dist-windows/bin/native/win64/obs.lib bin/native/win64/
           chmod +x dist/bin/linux/{ffmpeg,ffprobe,obs-ffmpeg-mux,obs-nvenc-test}
           install -D dist/bin/linux/libobs.so.30 bin/native/linux/libobs.so.30
 
