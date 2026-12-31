@@ -11,6 +11,7 @@ bin/win32-x64-116
 bin/linux-x64-*
 bin/native/linux/
 bin/obs-plugins/linux/
+bin/data/
 win-capture/
 .clangd
 .npmrc

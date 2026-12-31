@@ -100,7 +100,7 @@ RUN cd obs-pipewire-audio-capture \
 
 
 FROM obs AS bundle
-RUN mkdir -p /out/bin/native/linux /out/bin/obs-plugins/linux
+RUN mkdir -p /out/bin/native/linux /out/bin/obs-plugins/linux /out/bin/data/obs-plugins/linux-pipewire-audio
 
 WORKDIR /usr/lib/x86_64-linux-gnu
 RUN cp -L \
@@ -148,6 +148,20 @@ RUN cp \
     obs-x264.so \
     /src/obs-pipewire-audio-capture/build/linux-pipewire-audio.so \
     /out/bin/obs-plugins/linux/
+
+WORKDIR /obs/usr/share/obs
+RUN cp -r libobs /out/bin/data/effects
+RUN cp -r /src/obs-pipewire-audio-capture/data/locale /out/bin/data/obs-plugins/linux-pipewire-audio/
+
+WORKDIR /obs/usr/share/obs/obs-plugins
+RUN cp -r \
+    image-source \
+    obs-ffmpeg \
+    obs-filters \
+    obs-nvenc \
+    obs-qsv11 \
+    obs-x264 \
+    /out/bin/data/obs-plugins/
 
 COPY scripts/isolate_sonames.py /tmp/
 RUN python3 /tmp/isolate_sonames.py /out
