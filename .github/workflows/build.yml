@@ -47,7 +47,7 @@ jobs:
         run: diff -rq -x '*.pdb' obs-stock obs-studio/build_x64/rundir/Release | tee -a "$GITHUB_STEP_SUMMARY" obs-changes.txt || [ $? -eq 1 ]
 
       # Use the official signed files, except for the ones our changes affect.
-      - name: Replace the committed Windows binaries
+      - name: Put the Windows binaries together
         shell: bash
         run: |
           curl -fL -o obs.zip "https://github.com/obsproject/obs-studio/releases/download/$OBS_VERSION/OBS-Studio-$OBS_VERSION-Windows-x64.zip"
@@ -59,6 +59,7 @@ jobs:
           done
           cp obs-studio/.deps/obs-deps-*-x64/bin/{ffmpeg,ffprobe}.exe obs-official/bin/64bit/
 
+          mkdir -p bin/native/win64 bin/obs-plugins/win64
           cp -r obs-official/bin/64bit/* bin/native/win64/
           cp -r obs-official/data/obs-plugins/win-capture/* bin/data/obs-plugins/win-capture/
           cp obs-official/obs-plugins/64bit/{image-source,obs-ffmpeg,obs-filters,obs-nvenc,obs-qsv11,obs-x264,win-capture,win-wasapi}.dll bin/obs-plugins/win64/
@@ -116,12 +117,12 @@ jobs:
           name: dist-linux
           path: dist-linux
 
-      # The linux dist also has the committed windows binaries, so the windows dist goes last
+      # Merge both platform dists
       - run: |
           mkdir -p dist
           cp -r dist-linux/* dist/
           cp -r dist-windows/dist/* dist/
-          cp dist-windows/bin/native/win64/obs.lib bin/native/win64/
+          install -D dist-windows/bin/native/win64/obs.lib bin/native/win64/obs.lib
           chmod +x dist/bin/linux/{ffmpeg,ffprobe,obs-ffmpeg-mux,obs-nvenc-test}
           install -D dist/bin/linux/libobs.so.30 bin/native/linux/libobs.so.30
 
