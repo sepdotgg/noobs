@@ -82,7 +82,18 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - run: docker build windows
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: local
+          key: windows-deps-${{ hashFiles('windows/deps/**') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          docker build -t windows-deps windows/deps &&
+          docker create --name windows-deps windows-deps &&
+          docker cp windows-deps:C:/local local
+      - run: local/bin/ffmpeg.exe -version
+        shell: bash
 
   build-linux:
     runs-on: ubuntu-24.04
