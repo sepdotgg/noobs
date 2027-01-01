@@ -1,0 +1,107 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  OBS_VERSION: 32.0.2
+  OBS_ZIP_SHA256: 60b4510590140bd83625cc694d4ccd56b34fb499fc41d18c9558636a53ceabfa
+  # Shipped from the official signed OBS release instead of our build.
+  # These likely need to remain signed by OBS since they are involved in
+  # for game-capture on Windows, and we don't want to make Warden mad.
+  OBS_OFFICIAL_FILES: >-
+    bin/64bit/libcurl.dll
+    bin/64bit/libobs-d3d11.dll
+    obs-plugins/64bit/win-capture.dll
+    data/obs-plugins/win-capture/get-graphics-offsets32.exe
+    data/obs-plugins/win-capture/get-graphics-offsets64.exe
+    data/obs-plugins/win-capture/graphics-hook32.dll
+    data/obs-plugins/win-capture/graphics-hook64.dll
+    data/obs-plugins/win-capture/inject-helper32.exe
+    data/obs-plugins/win-capture/inject-helper64.exe
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Export the Windows SDK registry keys
+        run: |
+          mkdir registry
+          reg export "HKLM\SOFTWARE\WOW6432Node\Microsoft\Microsoft SDKs\Windows\v10.0" registry\sdk.reg &&
+          reg export "HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots" registry\kits.reg
+
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: local
+          key: windows-deps-${{ hashFiles('windows/deps/**') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          docker compose -f windows/compose.yml run --name windows-deps deps &&
+          docker cp windows-deps:C:/local local
+      - run: local/bin/ffmpeg.exe -version
+        shell: bash
+
+      - name: Build OBS
+        timeout-minutes: 20
+        run: docker compose -f windows/compose.yml run --name windows-obs obs
+      - run: |
+          docker cp windows-obs:C:/src/obs-studio/build_x64/rundir/Release obs &&
+          docker cp windows-obs:C:/src/obs-studio/build_x64/libobs/Release/obs.lib obs/bin/64bit/
+
+      - name: Assemble Windows binaries
+        shell: bash
+        run: |
+          curl -fL -o obs.zip "https://github.com/obsproject/obs-studio/releases/download/$OBS_VERSION/OBS-Studio-$OBS_VERSION-Windows-x64.zip"
+          echo "$OBS_ZIP_SHA256  obs.zip" | sha256sum -c
+          7z x obs.zip -oobs-official
+          (cd obs-official && cp --parents $OBS_OFFICIAL_FILES ../obs/)
+          cp local/bin/{*.dll,ffmpeg.exe,ffprobe.exe} obs/bin/64bit/
+
+          mkdir -p bin/64bit bin/obs-plugins bin/data/obs-plugins
+          cp -r obs/bin/64bit/* bin/64bit/
+          cp -r obs/data/libobs bin/data/effects
+          cp -r obs/data/obs-plugins/{image-source,obs-ffmpeg,obs-filters,obs-nvenc,obs-qsv11,obs-x264,win-capture,win-wasapi} bin/data/obs-plugins/
+          cp obs/obs-plugins/64bit/{image-source,obs-ffmpeg,obs-filters,obs-nvenc,obs-qsv11,obs-x264,win-capture,win-wasapi}.dll bin/obs-plugins/
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: |
+            dist/
+            bin/64bit/obs.lib
+
+  package:
+    needs: [build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-windows
+          path: dist-windows
+
+      - run: |
+          mkdir -p dist
+          cp -r dist-windows/dist/* dist/
+          install -D dist-windows/bin/64bit/obs.lib bin/64bit/obs.lib
+
+      # Create the publish-ready tarball
+      - run: npm pack
+
+      # Upload the tarball
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noobs-publish-ready
+          path: noobs-*.tgz

@@ -1,0 +1,31 @@
+{
+  "version": 8,
+  "configurePresets": [
+    {
+      "name": "noobs",
+      "inherits": "windows-x64",
+      "cacheVariables": {
+        "CMAKE_COMPILE_WARNING_AS_ERROR": false,
+        "OBS_VERSION_OVERRIDE": "32.0.2",
+        "ENABLE_AJA": false,
+        "ENABLE_BROWSER": false,
+        "ENABLE_DECKLINK": false,
+        "ENABLE_FREETYPE": false,
+        "ENABLE_FRONTEND": false,
+        "ENABLE_NEW_MPEGTS_OUTPUT": false,
+        "ENABLE_SCRIPTING": false,
+        "ENABLE_VLC": false,
+        "ENABLE_VST": false,
+        "ENABLE_WEBRTC": false,
+        "ENABLE_WEBSOCKET": false
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "noobs",
+      "configurePreset": "noobs",
+      "configuration": "Release"
+    }
+  ]
+}
