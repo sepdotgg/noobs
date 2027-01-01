@@ -59,9 +59,10 @@ jobs:
           done
           cp obs-studio/.deps/obs-deps-*-x64/bin/{ffmpeg,ffprobe}.exe obs-official/bin/64bit/
 
-          mkdir -p bin/native/win64 bin/obs-plugins/win64
+          mkdir -p bin/native/win64 bin/obs-plugins/win64 bin/data/obs-plugins
           cp -r obs-official/bin/64bit/* bin/native/win64/
-          cp -r obs-official/data/obs-plugins/win-capture/* bin/data/obs-plugins/win-capture/
+          cp -r obs-official/data/libobs bin/data/effects
+          cp -r obs-official/data/obs-plugins/{image-source,obs-ffmpeg,obs-filters,obs-nvenc,obs-qsv11,obs-x264,win-capture,win-wasapi} bin/data/obs-plugins/
           cp obs-official/obs-plugins/64bit/{image-source,obs-ffmpeg,obs-filters,obs-nvenc,obs-qsv11,obs-x264,win-capture,win-wasapi}.dll bin/obs-plugins/win64/
           cp obs-studio/build_x64/libobs/Release/obs.lib bin/native/win64/
 
@@ -120,8 +121,8 @@ jobs:
       # Merge both platform dists
       - run: |
           mkdir -p dist
-          cp -r dist-linux/* dist/
           cp -r dist-windows/dist/* dist/
+          cp -r dist-linux/* dist/
           install -D dist-windows/bin/native/win64/obs.lib bin/native/win64/obs.lib
           chmod +x dist/bin/linux/{ffmpeg,ffprobe,obs-ffmpeg-mux,obs-nvenc-test}
           install -D dist/bin/linux/libobs.so.30 bin/native/linux/libobs.so.30
