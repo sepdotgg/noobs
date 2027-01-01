@@ -1,0 +1,26 @@
+# Builds with the runner's Visual Studio instead of installing it in the container.
+services:
+  deps:
+    build: { context: ., dockerfile: deps/Dockerfile, target: source }
+    volumes:
+      - 'C:\Program Files\Microsoft Visual Studio:C:\Program Files\Microsoft Visual Studio:ro'
+      - 'C:\Program Files (x86)\Microsoft Visual Studio:C:\Program Files (x86)\Microsoft Visual Studio:ro'
+      - 'C:\Program Files (x86)\Windows Kits:C:\Program Files (x86)\Windows Kits:ro'
+      - 'C:\ProgramData\Microsoft\VisualStudio:C:\ProgramData\Microsoft\VisualStudio:ro'
+      - '../registry:C:\registry:ro'
+    environment:
+      VCVARS: 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat'
+    entrypoint: [
+      cmd, /c,
+      reg, import, 'C:\registry\sdk.reg', '&&',
+      reg, import, 'C:\registry\kits.reg', '&&',
+      start, /w, regsvr32, /s, 'C:\ProgramData\Microsoft\VisualStudio\Setup\x64\Microsoft.VisualStudio.Setup.Configuration.Native.dll', '&&']
+    command: [call, dav1d.cmd, '&&', call, x264.cmd, '&&', call, ffmpeg.cmd]
+
+  obs:
+    extends: { service: deps }
+    build: { dockerfile: obs/Dockerfile }
+    volumes:
+      - '../local:C:\local:ro'
+    working_dir: C:\src\obs-studio
+    command: [build.cmd]

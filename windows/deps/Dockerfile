@@ -17,6 +17,7 @@ ARG FFMPEG_OPTIONS="--toolchain=msvc --arch=x86_64 --target-os=win64 `
 
 
 FROM mcr.microsoft.com/windows/servercore:ltsc2022 AS windows
+RUN setx /M PATH "C:\tools\msys64\usr\bin;%PATH%;C:\tools\nasm;C:\tools\meson"
 WORKDIR C:\src
 
 FROM windows AS x264-src
@@ -40,38 +41,20 @@ ADD https://github.com/sepdotgg/FFmpeg/archive/ec742e7e12bf657b08a73be2593eff975
 RUN mkdir ffmpeg && tar -xf ffmpeg.tar.gz -C ffmpeg --strip-components=1
 
 
-FROM windows AS base
+FROM windows AS tools
 WORKDIR C:\tools
-
-COPY buildtools.vsconfig .
-ADD https://aka.ms/vs/17/release/vs_buildtools.exe vs_buildtools.exe
-RUN powershell -Command "$p = Start-Process -Wait -PassThru .\vs_buildtools.exe '--quiet --wait --norestart --nocache --config C:\tools\buildtools.vsconfig'; `
-    if ($p.ExitCode -notin 0, 3010) { exit $p.ExitCode }"
 
 ARG NASM_VERSION
 ADD https://www.nasm.us/pub/nasm/releasebuilds/${NASM_VERSION}/win64/nasm-${NASM_VERSION}-win64.zip nasm.zip
-RUN mkdir nasm && tar -xf nasm.zip -C nasm --strip-components=1 && setx /M PATH "%PATH%;C:\tools\nasm"
+RUN mkdir nasm && tar -xf nasm.zip -C nasm --strip-components=1
 
 ARG MESON_VERSION
 ADD https://github.com/mesonbuild/meson/releases/download/${MESON_VERSION}/meson-${MESON_VERSION}-64.msi meson.msi
-RUN start /w msiexec /i meson.msi /qn /norestart
-
-WORKDIR C:\src
-
-
-FROM base AS dav1d
-COPY --from=dav1d-src C:/src/dav1d dav1d
-COPY dav1d.ini .
-RUN cd dav1d && meson setup build --vsenv --native-file ..\dav1d.ini && meson install -C build
-RUN ren C:\local\lib\libdav1d.a dav1d.lib
-
-
-FROM base AS msys2
-WORKDIR C:\tools
+RUN start /w msiexec /i meson.msi /qn /norestart INSTALLDIR=C:\tools\meson
 
 ARG MSYS2_VERSION
 ADD https://repo.msys2.org/distrib/x86_64/msys2-base-x86_64-${MSYS2_VERSION}.sfx.exe msys2.exe
-RUN msys2.exe -y -oC:\tools && setx /M PATH "C:\tools\msys64\usr\bin;%PATH%"
+RUN msys2.exe -y -oC:\tools
 
 ARG MAKE_VERSION
 ADD https://repo.msys2.org/msys/x86_64/make-${MAKE_VERSION}-x86_64.pkg.tar.zst make.pkg.tar.zst
@@ -84,25 +67,50 @@ RUN tar -xf pkgconf.pkg.tar.zst -C msys64 usr
 WORKDIR C:\src
 
 
-FROM msys2 AS x264
+FROM tools AS source
+ARG X264_OPTIONS
+ARG FFMPEG_OPTIONS
+ENV X264_OPTIONS="${X264_OPTIONS}" FFMPEG_OPTIONS="${FFMPEG_OPTIONS}"
+COPY --from=zlib-src C:/src/zlib C:/local
+COPY --from=dav1d-src C:/src/dav1d dav1d
+COPY --from=x264-src C:/src/x264 x264
+COPY --from=nv-codec-headers-src C:/src/nv-codec-headers nv-codec-headers
+COPY --from=ffmpeg-src C:/src/ffmpeg ffmpeg
+COPY deps/dav1d.ini deps/*.cmd ./
+
+
+FROM windows AS base
+WORKDIR C:\tools
+
+COPY buildtools.vsconfig .
+ADD https://aka.ms/vs/17/release/vs_buildtools.exe vs_buildtools.exe
+RUN powershell -Command "$p = Start-Process -Wait -PassThru .\vs_buildtools.exe '--quiet --wait --norestart --nocache --config C:\tools\buildtools.vsconfig'; `
+    if ($p.ExitCode -notin 0, 3010) { exit $p.ExitCode }"
+ENV VCVARS="C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+
+COPY --from=tools C:/tools C:/tools
+WORKDIR C:\src
+
+
+FROM base AS dav1d
+COPY --from=dav1d-src C:/src/dav1d dav1d
+COPY deps/dav1d.ini deps/dav1d.cmd ./
+RUN dav1d.cmd
+
+
+FROM base AS x264
 ARG X264_OPTIONS
 COPY --from=x264-src C:/src/x264 x264
-RUN cd x264 `
-    && call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" `
-    && bash -c "CC=cl ./configure --prefix=C:/local %X264_OPTIONS% && make -j$(nproc) install"
-RUN ren C:\local\lib\libx264.dll.lib libx264.lib
+COPY deps/x264.cmd .
+RUN x264.cmd
 
 
-FROM msys2 AS ffmpeg
+FROM base AS ffmpeg
+ARG FFMPEG_OPTIONS
 COPY --from=zlib-src C:/src/zlib C:/local
 COPY --from=dav1d C:/local C:/local
 COPY --from=x264 C:/local C:/local
-
 COPY --from=nv-codec-headers-src C:/src/nv-codec-headers nv-codec-headers
-RUN make -C nv-codec-headers install PREFIX=C:/local
-
-ARG FFMPEG_OPTIONS
 COPY --from=ffmpeg-src C:/src/ffmpeg ffmpeg
-RUN cd ffmpeg `
-    && call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" `
-    && bash -c "PKG_CONFIG_LIBDIR=/c/local/lib/pkgconfig ./configure --prefix=C:/local %FFMPEG_OPTIONS% && make -j$(nproc) install"
+COPY deps/ffmpeg.cmd .
+RUN ffmpeg.cmd
